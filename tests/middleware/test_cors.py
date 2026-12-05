@@ -225,6 +225,46 @@ def test_cors_disallowed_preflight(
     assert response.text == "Disallowed CORS headers"
 
 
+def test_cors_preflight_ignores_empty_request_header_elements(
+    test_client_factory: TestClientFactory,
+) -> None:
+    def homepage(request: Request) -> None:
+        pass  # pragma: no cover
+
+    app = Starlette(
+        routes=[Route("/", endpoint=homepage)],
+        middleware=[
+            Middleware(
+                CORSMiddleware,
+                allow_origins=["https://example.org"],
+                allow_headers=["x-token", "authorization"],
+            )
+        ],
+    )
+
+    client = test_client_factory(app)
+
+    # Empty list elements are allowed by RFC 9110 Section 5.6.1.2.
+    for request_headers in ["x-token, , authorization", "x-token, authorization,"]:
+        headers = {
+            "Origin": "https://example.org",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": request_headers,
+        }
+        response = client.options("/", headers=headers)
+        assert response.status_code == 200, request_headers
+        assert response.text == "OK"
+
+    headers = {
+        "Origin": "https://example.org",
+        "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers": "x-token, , x-nope",
+    }
+    response = client.options("/", headers=headers)
+    assert response.status_code == 400
+    assert response.text == "Disallowed CORS headers"
+
+
 def test_preflight_allows_request_origin_if_origins_wildcard_and_credentials_allowed(
     test_client_factory: TestClientFactory,
 ) -> None:
